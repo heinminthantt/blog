@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 import PostCard, { TagChip, LangBadge, formatDate } from "./PostCard";
-import HillsScene from "./HillsScene";
+import SpaceScene from "./SpaceScene";
 import Reveal from "./Reveal";
 
 const LANGS = [
@@ -40,7 +40,7 @@ function FeaturedCard({ post }) {
         </div>
       </div>
       <div className="relative min-h-[190px] overflow-hidden md:min-h-full">
-        <HillsScene className="absolute inset-0 h-full w-full" />
+        <SpaceScene className="absolute inset-0 h-full w-full" />
       </div>
     </Link>
   );

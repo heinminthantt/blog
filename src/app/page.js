@@ -4,9 +4,11 @@ import Marquee from "@/components/Marquee";
 import PostFeed from "@/components/PostFeed";
 import Reveal from "@/components/Reveal";
 
-export default function Home() {
-  const posts = getAllPosts();
-  const tags = getAllTags();
+export const revalidate = 60;
+
+export default async function Home() {
+  const posts = await getAllPosts();
+  const tags = await getAllTags();
   const featuredPost = posts[0] || null;
 
   return (

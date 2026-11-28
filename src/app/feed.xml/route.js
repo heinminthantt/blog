@@ -1,6 +1,6 @@
 import { getAllPosts, stripMarkdown } from "@/lib/posts";
 
-export const dynamic = "force-static";
+export const revalidate = 60;
 
 const BASE = "https://blog.heinminthant.com";
 
@@ -13,8 +13,8 @@ function escapeXml(value = "") {
     .replace(/'/g, "&apos;");
 }
 
-export function GET() {
-  const posts = getAllPosts();
+export async function GET() {
+  const posts = await getAllPosts();
   const items = posts
     .map((post) => {
       const url = `${BASE}/article/${post.slug}`;

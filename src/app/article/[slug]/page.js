@@ -4,16 +4,22 @@ import { MDXRemote } from "next-mdx-remote/rsc";
 import { ArrowLeft, ArrowRight, Clock3, CalendarDays } from "lucide-react";
 import { getAllPosts, getPostBySlug, getRelatedPosts, getAdjacentPosts, slugifyHeading, stripMarkdown } from "@/lib/posts";
 import ReadingProgress from "@/components/ReadingProgress";
+import ArticleEngagement from "@/components/ArticleEngagement";
+import Comments from "@/components/Comments";
+import NewsletterForm from "@/components/NewsletterForm";
 import PostCard, { TagChip, LangBadge, formatDate } from "@/components/PostCard";
 import Reveal from "@/components/Reveal";
 
-export function generateStaticParams() {
-  return getAllPosts().map((post) => ({ slug: post.slug }));
+export const revalidate = 60;
+
+export async function generateStaticParams() {
+  const posts = await getAllPosts();
+  return posts.map((post) => ({ slug: post.slug }));
 }
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  const post = getPostBySlug(slug);
+  const post = await getPostBySlug(slug);
   if (!post) return { title: "Article not found" };
   return {
     title: post.title,
@@ -68,13 +74,13 @@ function TocList({ headings }) {
 
 export default async function ArticlePage({ params }) {
   const { slug } = await params;
-  const post = getPostBySlug(slug);
+  const post = await getPostBySlug(slug);
   if (!post) notFound();
 
-  const related = getRelatedPosts(post, 3);
-  const { prev, next } = getAdjacentPosts(post);
+  const related = await getRelatedPosts(post, 3);
+  const { prev, next } = await getAdjacentPosts(post);
   const isMy = post.lang === "my";
-  const translationPost = post.translation ? getPostBySlug(post.translation) : null;
+  const translationPost = post.translation ? await getPostBySlug(post.translation) : null;
 
   return (
     <>
@@ -140,8 +146,22 @@ export default async function ArticlePage({ params }) {
               </details>
             )}
 
-            <div className="prose-blog mt-10 border-t-2 border-dashed border-[#D5CFBB] pt-4">
+            <div className="mt-7">
+              <ArticleEngagement slug={post.slug} postId={post.id} initialViews={post.viewCount} lang={post.lang} />
+            </div>
+
+            <div className="prose-blog mt-8 border-t-2 border-dashed border-[#D5CFBB] pt-4">
               <MDXRemote source={post.content} components={mdxComponents} />
+            </div>
+
+            <Comments postId={post.id} lang={post.lang} />
+
+            <div className="mt-12 rounded-[24px] border border-[#E2DDCE] bg-[#FFF3B0]/60 p-6 sm:p-7">
+              <p className="mb-4 max-w-md text-[15px] leading-relaxed text-[#55584E]">
+                <span className="font-extrabold text-[#111]">Enjoying these notes?</span> One short email when a
+                new post lands. No noise, ever.
+              </p>
+              <NewsletterForm compact />
             </div>
 
             {/* Previous / next */}

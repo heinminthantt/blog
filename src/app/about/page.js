@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
-import HillsScene from "@/components/HillsScene";
+import SpaceScene from "@/components/SpaceScene";
 
 export const metadata = {
   title: "About",
@@ -71,7 +71,7 @@ export default function AboutPage() {
           <Reveal delay={0.08}>
             <div className="overflow-hidden rounded-[28px] border border-[#E2DDCE] bg-white shadow-[0_14px_36px_rgba(20,21,17,0.08)]" style={{ transform: "rotate(0.8deg)" }}>
               <div className="relative h-40">
-                <HillsScene className="absolute inset-0 h-full w-full" />
+                <SpaceScene className="absolute inset-0 h-full w-full" />
               </div>
               <dl className="space-y-4 px-7 py-6">
                 {FACTS.map((f) => (

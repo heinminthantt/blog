@@ -1,12 +1,13 @@
 import Link from "next/link";
-import HillsScene from "./HillsScene";
+import SpaceScene from "./SpaceScene";
+import NewsletterForm from "./NewsletterForm";
 
 export default function Footer() {
   return (
     <footer className="mx-auto w-full max-w-6xl px-4 pb-32 pt-16 sm:px-6">
       <div className="overflow-hidden rounded-[28px] bg-[#FFF3B0] shadow-[0_18px_44px_rgba(20,21,17,0.10)]">
         <div className="relative h-36 sm:h-44">
-          <HillsScene className="absolute inset-0 h-full w-full" />
+          <SpaceScene className="absolute inset-0 h-full w-full" />
         </div>
         <div className="flex flex-col items-start gap-6 px-7 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-9">
           <div>
@@ -22,6 +23,11 @@ export default function Footer() {
             <a href="https://heinminthant.com" target="_blank" rel="noopener noreferrer" className="rounded-full border-2 border-[#111] bg-white/60 px-5 py-3 text-[13.5px] font-bold text-[#111] transition hover:bg-white">
               heinminthant.com
             </a>
+          </div>
+        </div>
+        <div className="border-t-2 border-dashed border-[#111]/15 px-7 py-7 sm:px-9">
+          <div className="max-w-xl">
+            <NewsletterForm />
           </div>
         </div>
       </div>

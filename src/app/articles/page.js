@@ -8,9 +8,11 @@ export const metadata = {
   alternates: { canonical: "https://blog.heinminthant.com/articles" },
 };
 
-export default function ArticlesPage() {
-  const posts = getAllPosts();
-  const tags = getAllTags();
+export const revalidate = 60;
+
+export default async function ArticlesPage() {
+  const posts = await getAllPosts();
+  const tags = await getAllTags();
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-4 pt-10 sm:px-6 sm:pt-14">
