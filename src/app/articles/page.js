@@ -1,4 +1,4 @@
-import { getAllPosts, getAllTags } from "@/lib/posts";
+import { getAllPosts, getAllCategories } from "@/lib/posts";
 import PostFeed from "@/components/PostFeed";
 import Reveal from "@/components/Reveal";
 
@@ -12,7 +12,7 @@ export const revalidate = 60;
 
 export default async function ArticlesPage() {
   const posts = await getAllPosts();
-  const tags = await getAllTags();
+  const filters = await getAllCategories();
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pb-4 pt-10 sm:px-6 sm:pt-14">
@@ -27,7 +27,7 @@ export default async function ArticlesPage() {
         </p>
       </Reveal>
       <div className="mt-10">
-        <PostFeed posts={posts} tags={tags} />
+        <PostFeed posts={posts} filters={filters} />
       </div>
     </main>
   );

@@ -20,7 +20,7 @@ export async function GET() {
       const version = defaultVersion(post);
       const url = `${BASE}/article/${post.slug}`;
       const pubDate = post.date ? new Date(`${post.date}T00:00:00Z`).toUTCString() : new Date().toUTCString();
-      const categories = (post.tags || []).map((tag) => `      <category>${escapeXml(tag)}</category>`).join("\n");
+      const categories = (post.categories || []).map((tag) => `      <category>${escapeXml(tag)}</category>`).join("\n");
       return `    <item>
       <title>${escapeXml(version.title)}</title>
       <link>${url}</link>

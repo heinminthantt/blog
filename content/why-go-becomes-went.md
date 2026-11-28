@@ -2,7 +2,8 @@
 title: "Why 'Go' Becomes 'Went', Not 'Goed'"
 date: "2026-11-28"
 summary: "Went never belonged to go in the first place. It was borrowed from another verb, wend, and go's own past tense quietly disappeared. A short story about suppletion, the strangest pattern in English grammar."
-tags: ["language", "etymology", "english", "linguistics"]
+categories: language, etymology, english, linguistics
+tags: []
 title_my: "Go ရဲ့ past tense က ဘာလို့ goed မဟုတ်ဘဲ went ဖြစ်နေတာလဲ"
 summary_my: "Went ဆိုတာ တကယ်တော့ go ရဲ့ စကားလုံး မဟုတ်ဘူး။ Wend ဆိုတဲ့ verb တစ်ခုဆီက ယူထားတာ။ Go ကိုယ်ပိုင် past tense ကတော့ ပျောက်သွားခဲ့တယ်။"
 ---

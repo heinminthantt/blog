@@ -3,6 +3,9 @@ import { GeistMono } from "geist/font/mono";
 import DockNav from "@/components/DockNav";
 import Footer from "@/components/Footer";
 import { LangProvider } from "@/components/LangContext";
+import { CategoriesProvider } from "@/components/CategoriesContext";
+import { TagsProvider } from "@/components/TagsContext";
+import { getCategories, getTags } from "@/lib/posts";
 import "./globals.css";
 
 export const metadata = {
@@ -37,14 +40,19 @@ export const metadata = {
   },
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const [categories, tags] = await Promise.all([getCategories(), getTags()]);
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} antialiased`}>
       <body className="graph-paper flex min-h-screen flex-col bg-bg text-text">
         <LangProvider>
-          <div className="relative z-[1] flex-1">{children}</div>
-          <Footer />
-          <DockNav />
+          <CategoriesProvider categories={categories}>
+            <TagsProvider tags={tags}>
+              <div className="relative z-[1] flex-1">{children}</div>
+              <Footer />
+              <DockNav />
+            </TagsProvider>
+          </CategoriesProvider>
         </LangProvider>
       </body>
     </html>

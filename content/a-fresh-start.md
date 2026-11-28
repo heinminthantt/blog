@@ -2,7 +2,8 @@
 title: "A Fresh Start"
 date: "2026-11-28"
 summary: "I rebuilt this blog from scratch, in the same scrapbook style as my portfolio. No old posts carried over. Here is what this place is for, and what I plan to write about."
-tags: ["blog", "meta"]
+categories: blog, meta
+tags: []
 title_my: "အစအသစ်"
 summary_my: "ဒီ blog ကို အစကနေ အသစ် ပြန်တည်ဆောက်လိုက်တယ်။ Post အဟောင်းတွေ မရွှေ့တော့ဘူး။ ဒီနေရာက ဘာအတွက်လဲ၊ ဘာတွေ ရေးဖြစ်မလဲဆိုတာ ဒီ post မှာ ပြောထားတယ်။"
 ---

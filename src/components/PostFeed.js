@@ -6,6 +6,7 @@ import PostCard, { TagChip, VersionBadge, formatDate } from "./PostCard";
 import SpaceScene from "./SpaceScene";
 import Reveal from "./Reveal";
 import { useLang, pickVersion } from "./LangContext";
+import { useCategories, categoryLabel } from "./CategoriesContext";
 
 function FeaturedCard({ post }) {
   const { lang } = useLang();
@@ -32,8 +33,8 @@ function FeaturedCard({ post }) {
           {version.excerpt}
         </p>
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-6">
-          {post.tags.map((tag) => (
-            <TagChip key={tag} tag={tag} />
+          {post.categories.map((slug) => (
+            <TagChip key={slug} tag={slug} />
           ))}
           <span className="ml-auto font-mono text-[12px] text-[#7A7D6F]">{version.readingTime} min read</span>
         </div>
@@ -46,6 +47,7 @@ function FeaturedCard({ post }) {
 }
 
 function matchesQuery(post, q) {
+  if (post.categories.some((t) => t.toLowerCase().includes(q))) return true;
   if (post.tags.some((t) => t.toLowerCase().includes(q))) return true;
   return ["en", "my"].some((l) => {
     const v = post.versions[l];
@@ -53,7 +55,9 @@ function matchesQuery(post, q) {
   });
 }
 
-export default function PostFeed({ posts, tags, featuredPost = null }) {
+export default function PostFeed({ posts, filters, featuredPost = null }) {
+  const { lang } = useLang();
+  const { bySlug } = useCategories();
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState(null);
   const [sort, setSort] = useState("newest");
@@ -63,7 +67,7 @@ export default function PostFeed({ posts, tags, featuredPost = null }) {
 
   const visible = useMemo(() => {
     let result = [...posts];
-    if (activeTag) result = result.filter((p) => p.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase()));
+    if (activeTag) result = result.filter((p) => p.categories.some((t) => t.toLowerCase() === activeTag.toLowerCase()));
     const q = query.trim().toLowerCase();
     if (q) result = result.filter((p) => matchesQuery(p, q));
     result.sort((a, b) => (sort === "newest" ? (a.date < b.date ? 1 : -1) : a.date > b.date ? 1 : -1));
@@ -108,22 +112,25 @@ export default function PostFeed({ posts, tags, featuredPost = null }) {
           </button>
         </div>
 
-        {tags.length > 0 && (
+        {filters.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setActiveTag(null)} aria-pressed={activeTag === null} className={`${chipBase} ${activeTag === null ? chipOn : chipOff}`}>
               All topics
             </button>
-            {tags.map(({ tag, count }) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-                aria-pressed={activeTag === tag}
-                className={`${chipBase} ${activeTag === tag ? chipOn : chipOff}`}
-              >
-                {tag} <span className="opacity-60">{count}</span>
-              </button>
-            ))}
+            {filters.map(({ slug, count }) => {
+              const { label, isMy } = categoryLabel(bySlug, slug, lang);
+              return (
+                <button
+                  key={slug}
+                  type="button"
+                  onClick={() => setActiveTag(activeTag === slug ? null : slug)}
+                  aria-pressed={activeTag === slug}
+                  className={`${chipBase} ${activeTag === slug ? chipOn : chipOff}`}
+                >
+                  <span lang={isMy ? "my" : undefined}>{label}</span> <span className="opacity-60">{count}</span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

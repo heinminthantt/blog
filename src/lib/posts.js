@@ -11,7 +11,7 @@
 // Returned post shape:
 //   {
 //     id,            // Supabase uuid, or null for markdown posts
-//     slug, date, tags, viewCount,
+//     slug, date, categories, tags, viewCount,
 //     hasEn, hasMy, defaultLang,   // defaultLang: 'en' if available, else 'my'
 //     versions: {
 //       en: { title, summary, excerpt, readingTime, content?, headings? } | null,
@@ -27,10 +27,16 @@
 // render empty (this also covers the free plan pausing, and the window
 // between this code shipping and the bilingual migration being run).
 //
+// Categories and tags are two separate slug lists on every post. The
+// display names for both live in database registries (public.categories
+// and public.tags, managed from /admin); posts only store slugs.
+//
 // Markdown convention: one file per post. Frontmatter carries title /
-// summary (English) and title_my / summary_my. The body is the English
-// text; everything after a line containing only <!-- my --> is the
-// Burmese body. HTML comments are stripped before rendering.
+// summary (English) and title_my / summary_my, plus optional
+// "categories:" and "tags:" slug lists (YAML array or comma string).
+// The body is the English text; everything after a line containing
+// only <!-- my --> is the Burmese body. HTML comments are stripped
+// before rendering.
 
 import fs from "fs";
 import path from "path";
@@ -92,12 +98,20 @@ function makeVersion({ title, summary, content }, lang) {
   };
 }
 
-function assemblePost({ id, slug, date, tags, viewCount, en, my }) {
+/** Frontmatter slug lists arrive as a YAML array or a comma string. */
+function slugList(value) {
+  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(",").map((v) => v.trim()).filter(Boolean);
+  return [];
+}
+
+function assemblePost({ id, slug, date, categories, tags, viewCount, en, my }) {
   const versions = { en, my };
   return {
     id: id ?? null,
     slug,
     date,
+    categories: Array.isArray(categories) ? categories : [],
     tags: Array.isArray(tags) ? tags : [],
     viewCount: viewCount ?? 0,
     hasEn: Boolean(en),
@@ -122,7 +136,8 @@ function readPostFile(fileName) {
     id: null,
     slug,
     date: normalizeDate(data.date),
-    tags: data.tags,
+    categories: slugList(data.categories),
+    tags: slugList(data.tags),
     viewCount: 0,
     en: makeVersion({ title: data.title || slug, summary: data.summary || "", content: enBody }, "en"),
     my: makeVersion({ title: data.title_my || "", summary: data.summary_my || "", content: myBody }, "my"),
@@ -150,6 +165,7 @@ function mapRow(row) {
     id: row.id,
     slug: row.slug,
     date: normalizeDate(row.published_at || row.created_at),
+    categories: row.categories,
     tags: row.tags,
     viewCount: row.view_count ?? 0,
     en: makeVersion({ title: row.title || row.slug, summary: row.summary || "", content: row.content || "" }, "en"),
@@ -163,7 +179,7 @@ async function getSupabasePosts() {
   try {
     const { data, error } = await supabase
       .from("posts")
-      .select("id, slug, title, summary, content, title_my, summary_my, content_my, tags, published_at, created_at, view_count")
+      .select("id, slug, title, summary, content, title_my, summary_my, content_my, categories, tags, published_at, created_at, view_count")
       .eq("status", "published")
       .order("published_at", { ascending: false });
     if (error || !data || data.length === 0) return null;
@@ -219,16 +235,16 @@ export function defaultVersion(post) {
   return post.versions[post.defaultLang];
 }
 
-/** Posts sharing tags with the given post. */
+/** Posts sharing categories with the given post. */
 export async function getRelatedPosts(post, limit = 3) {
   if (!post) return [];
-  const tags = new Set((post.tags || []).map((t) => t.toLowerCase()));
+  const cats = new Set((post.categories || []).map((t) => t.toLowerCase()));
   const all = await getAllPosts();
   return all
     .filter((p) => p.slug !== post.slug)
     .map((p) => ({
       post: p,
-      shared: p.tags.filter((t) => tags.has(t.toLowerCase())).length,
+      shared: p.categories.filter((t) => cats.has(t.toLowerCase())).length,
     }))
     .filter((entry) => entry.shared > 0)
     .sort((a, b) => b.shared - a.shared || byNewest(a.post, b.post))
@@ -248,15 +264,71 @@ export async function getAdjacentPosts(post) {
   };
 }
 
-/** Every tag in use, with counts, most used first. */
-export async function getAllTags() {
+/** Slug usage counts over one post field ("categories" or "tags"). */
+async function countBySlug(field) {
   const counts = new Map();
   for (const post of await getAllPosts()) {
-    for (const tag of post.tags) {
-      counts.set(tag, (counts.get(tag) || 0) + 1);
+    for (const slug of post[field] || []) {
+      counts.set(slug, (counts.get(slug) || 0) + 1);
     }
   }
   return [...counts.entries()]
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    .map(([slug, count]) => ({ slug, count }))
+    .sort((a, b) => b.count - a.count || a.slug.localeCompare(b.slug));
+}
+
+/** Every category slug in use, with counts, most used first. */
+export async function getAllCategories() {
+  return countBySlug("categories");
+}
+
+/** Every tag slug in use, with counts, most used first. */
+export async function getAllTags() {
+  return countBySlug("tags");
+}
+
+/**
+ * One slug registry (public.categories or public.tags): every managed
+ * entry as { slug, name_en, name_my }, ordered by English name. Posts
+ * reference entries by slug; the registry is where display names live.
+ * Falls back to deriving the list from the slugs posts actually use
+ * (English name = the capitalized slug, no Burmese name) when the
+ * table cannot be read or is still empty.
+ */
+async function getRegistry(table, usedCounts) {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from(table)
+        .select("slug, name_en, name_my")
+        .order("name_en", { ascending: true });
+      if (!error && data && data.length > 0) {
+        return data.map((row) => ({
+          slug: row.slug,
+          name_en: row.name_en || row.slug,
+          name_my: row.name_my || "",
+        }));
+      }
+    } catch {
+      /* fall through to the derived list */
+    }
+  }
+  return usedCounts
+    .map(({ slug }) => ({
+      slug,
+      name_en: slug.charAt(0).toUpperCase() + slug.slice(1),
+      name_my: "",
+    }))
+    .sort((a, b) => a.name_en.localeCompare(b.name_en));
+}
+
+/** The category registry (public.categories). */
+export async function getCategories() {
+  return getRegistry("categories", await getAllCategories());
+}
+
+/** The tag registry (public.tags). */
+export async function getTags() {
+  return getRegistry("tags", await getAllTags());
 }

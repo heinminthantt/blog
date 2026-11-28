@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Clock3, CalendarDays } from "lucide-react";
 import ArticleEngagement from "./ArticleEngagement";
 import Comments from "./Comments";
 import NewsletterForm from "./NewsletterForm";
-import { TagChip, VersionBadge, formatDate } from "./PostCard";
+import { TagChip, TagPill, VersionBadge, formatDate } from "./PostCard";
 import { useLang, pickVersion } from "./LangContext";
 import { stripMarkdown } from "@/lib/text";
 
@@ -97,11 +97,18 @@ export default function ArticleView({ post, enBody, myBody, prev, next }) {
             <p className="mt-4 text-[17px] leading-relaxed text-[#55584E]">{stripMarkdown(version.excerpt)}</p>
           )}
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            {post.tags.map((tag) => (
-              <TagChip key={tag} tag={tag} />
+            {post.categories.map((slug) => (
+              <TagChip key={slug} tag={slug} />
             ))}
             <LangToggle post={post} activeLang={activeLang} onChange={setLang} />
           </div>
+          {post.tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Tags">
+              {post.tags.map((slug) => (
+                <TagPill key={slug} tag={slug} />
+              ))}
+            </div>
+          )}
         </header>
 
         {headings.length > 0 && (

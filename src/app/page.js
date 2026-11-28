@@ -1,4 +1,4 @@
-import { getAllPosts, getAllTags } from "@/lib/posts";
+import { getAllPosts, getAllCategories } from "@/lib/posts";
 import Hero from "@/components/Hero";
 import Marquee from "@/components/Marquee";
 import PostFeed from "@/components/PostFeed";
@@ -8,7 +8,7 @@ export const revalidate = 60;
 
 export default async function Home() {
   const posts = await getAllPosts();
-  const tags = await getAllTags();
+  const filters = await getAllCategories();
   const featuredPost = posts[0] || null;
 
   return (
@@ -28,7 +28,7 @@ export default async function Home() {
             </p>
           </div>
         </Reveal>
-        <PostFeed posts={posts} tags={tags} featuredPost={featuredPost} />
+        <PostFeed posts={posts} filters={filters} featuredPost={featuredPost} />
       </section>
     </main>
   );
