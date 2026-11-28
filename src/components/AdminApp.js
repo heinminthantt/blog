@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { LogOut, FileText, MessageCircle, Mail, LayoutDashboard, Plus, Eye, EyeOff, Trash2, Check, Pencil, Tag, Hash } from "lucide-react";
+import { LogOut, FileText, MessageCircle, Mail, LayoutDashboard, Plus, EyeOff, Trash2, Check, Pencil, Tag, Hash } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
+import MarkdownEditor from "@/components/MarkdownEditor";
 
 const inputCls =
   "w-full rounded-[12px] border border-[#E2DDCE] bg-[#FAF8F2] px-3.5 py-2.5 text-[14.5px] text-[#141511] outline-none transition placeholder:text-[#A9AB9C] focus:border-[#111]";
@@ -18,70 +19,6 @@ function slugify(text = "") {
     .replace(/[^\p{L}\p{N}\s-]/gu, "")
     .trim()
     .replace(/\s+/g, "-");
-}
-
-function escapeHtml(text = "") {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-// Small, safe-enough markdown preview for the admin editor (the admin's
-// own content; everything is HTML-escaped before inline rules apply).
-function renderPreview(md = "") {
-  const inline = (t) =>
-    escapeHtml(t)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  const out = [];
-  let inFence = false;
-  let fence = [];
-  let list = null;
-  const flushList = () => {
-    if (list) {
-      out.push(`<ul>${list.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`);
-      list = null;
-    }
-  };
-  for (const line of String(md).split("\n")) {
-    if (line.trim().startsWith("```")) {
-      if (inFence) {
-        out.push(`<pre><code>${escapeHtml(fence.join("\n"))}</code></pre>`);
-        fence = [];
-        inFence = false;
-      } else {
-        flushList();
-        inFence = true;
-      }
-      continue;
-    }
-    if (inFence) {
-      fence.push(line);
-      continue;
-    }
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
-    if (heading) {
-      flushList();
-      const level = Math.min(heading[1].length + 1, 4);
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
-      continue;
-    }
-    const item = line.match(/^\s*[-*]\s+(.+)$/);
-    if (item) {
-      if (!list) list = [];
-      list.push(item[1]);
-      continue;
-    }
-    flushList();
-    if (line.trim()) out.push(`<p>${inline(line)}</p>`);
-  }
-  flushList();
-  if (inFence) out.push(`<pre><code>${escapeHtml(fence.join("\n"))}</code></pre>`);
-  return out.join("\n");
 }
 
 const EMPTY_POST = {
@@ -392,7 +329,8 @@ function PostsManager({ supabase, go }) {
   const [tagsRegistry, setTagsRegistry] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // null = list, object = form
-  const [previewSection, setPreviewSection] = useState(null); // null | 'en' | 'my'
+  const [formOrigin, setFormOrigin] = useState(null); // values as loaded, for Discard draft
+  const [draftRestored, setDraftRestored] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -421,6 +359,66 @@ function PostsManager({ supabase, go }) {
     })();
   }, [supabase]);
 
+  // Draft safety: the in-progress form autosaves to localStorage on
+  // this device (keyed by post id, or "new"), is offered back when the
+  // same form reopens with different values, and is cleared on a
+  // successful save or an explicit discard.
+  const draftKey = (id) => `blog-admin-draft:${id ?? "new"}`;
+
+  function openForm(base) {
+    setError("");
+    let initial = base;
+    let restored = false;
+    try {
+      const raw = window.localStorage.getItem(draftKey(base.id));
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (draft && typeof draft === "object" && JSON.stringify(draft) !== JSON.stringify(base)) {
+          initial = { ...base, ...draft };
+          restored = true;
+        }
+      }
+    } catch {
+      /* storage unavailable: just open the loaded values */
+    }
+    setFormOrigin(base);
+    setEditing(initial);
+    setDraftRestored(restored);
+  }
+
+  function closeForm() {
+    setEditing(null);
+    setFormOrigin(null);
+    setDraftRestored(false);
+  }
+
+  function discardDraft() {
+    if (!editing) return;
+    try {
+      window.localStorage.removeItem(draftKey(editing.id));
+    } catch {
+      /* ignore */
+    }
+    if (formOrigin) setEditing(formOrigin);
+    setDraftRestored(false);
+  }
+
+  useEffect(() => {
+    if (!editing) return;
+    const timer = setTimeout(() => {
+      try {
+        if (formOrigin && JSON.stringify(editing) === JSON.stringify(formOrigin)) {
+          window.localStorage.removeItem(draftKey(editing.id));
+        } else {
+          window.localStorage.setItem(draftKey(editing.id), JSON.stringify(editing));
+        }
+      } catch {
+        /* storage full/blocked: draft safety is best-effort */
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [editing, formOrigin]);
+
   function toggleSlug(field, slug) {
     setEditing((current) => {
       if (!current) return current;
@@ -432,9 +430,7 @@ function PostsManager({ supabase, go }) {
   }
 
   function startEdit(post) {
-    setError("");
-    setPreviewSection(null);
-    setEditing({
+    openForm({
       id: post.id,
       slug: post.slug,
       title: post.title || "",
@@ -476,7 +472,12 @@ function PostsManager({ supabase, go }) {
       setError(result.error.message);
       return;
     }
-    setEditing(null);
+    try {
+      window.localStorage.removeItem(draftKey(editing.id));
+    } catch {
+      /* ignore */
+    }
+    closeForm();
     load();
   }
 
@@ -487,128 +488,162 @@ function PostsManager({ supabase, go }) {
   }
 
   const langSections = [
-    { key: "en", heading: "English", titleField: "title", summaryField: "summary", contentField: "content", bg: "#BFE3F5" },
-    { key: "my", heading: "မြန်မာ · Burmese", titleField: "title_my", summaryField: "summary_my", contentField: "content_my", bg: "#F5B8D0" },
+    {
+      key: "en",
+      heading: "English",
+      titleField: "title",
+      contentField: "content",
+      bg: "#BFE3F5",
+      editorLang: "en",
+      titlePlaceholder: "Post title",
+      editorPlaceholder: "Write in Markdown...\n\n## A heading\n\nYour words here.",
+    },
+    {
+      key: "my",
+      heading: "မြန်မာ · Burmese",
+      titleField: "title_my",
+      contentField: "content_my",
+      bg: "#F5B8D0",
+      editorLang: "my",
+      titlePlaceholder: "ခေါင်းစဉ်",
+      editorPlaceholder: "Markdown နဲ့ ဒီမှာ ရေးပါ...",
+    },
   ];
 
   if (editing) {
     return (
-      <form onSubmit={handleSave} className={cardCls}>
-        <h2 className="text-[19px] font-extrabold text-[#111]">{editing.id ? "Edit post" : "New post"}</h2>
-        <p className="mt-1 text-[13.5px] leading-relaxed text-[#55584E]">
-          One post, two language versions. Fill either section, or both; a version only appears on the site when
-          its content is non-empty.
+      <form onSubmit={handleSave}>
+        <h2 className="text-[22px] font-extrabold text-[#111]">{editing.id ? "Edit post" : "New post"}</h2>
+        <p className="mt-1 max-w-xl text-[13.5px] leading-relaxed text-[#55584E]">
+          One post, two language versions; a version only appears on the site when its content is non-empty.
+          Write in Markdown with the toolbar or shortcuts; the preview renders like the published article.
+          Drafts autosave on this device as you type.
         </p>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className={labelCls}>Slug</span>
-            <input value={editing.slug} onChange={(e) => setEditing({ ...editing, slug: e.target.value })} className={inputCls} placeholder="auto from title" />
-          </label>
-          <label className="block">
-            <span className={labelCls}>Status</span>
-            <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })} className={inputCls}>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className={labelCls}>Published at</span>
-            <input type="datetime-local" value={editing.published_at} onChange={(e) => setEditing({ ...editing, published_at: e.target.value })} className={inputCls} />
-          </label>
-        </div>
+        {draftRestored && (
+          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-[16px] border border-[#E3D44A] bg-[#FFF3B0]/70 px-4 py-3">
+            <p className="text-[13px] font-semibold leading-relaxed text-[#55584E]">
+              Draft restored: unsaved changes from your last visit on this device.
+            </p>
+            <button type="button" className={btnGhost} onClick={discardDraft}>
+              Discard draft
+            </button>
+          </div>
+        )}
 
-        <SlugPicker
-          title="Categories"
-          items={categories}
-          selected={editing.categories}
-          onToggle={(slug) => toggleSlug("categories", slug)}
-          go={go}
-          manageTab="categories"
-          manageLabel="Manage categories"
-          emptyText="No categories loaded. Add some in the Categories tab, then come back."
-          noteText="Tap to add or remove. Categories live in the database (Categories tab), not in the post."
-        />
+        <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_330px]">
+          {/* Main writing column: one card per language version. */}
+          <div className="min-w-0 space-y-6">
+            {langSections.map((section) => {
+              const isMySection = section.key === "my";
+              return (
+                <fieldset key={section.key} className={cardCls} lang={isMySection ? "my" : undefined}>
+                  <legend
+                    className="rounded-full px-3.5 py-1.5 text-[12.5px] font-extrabold uppercase tracking-wide text-[#111]"
+                    style={{ backgroundColor: section.bg }}
+                  >
+                    {section.heading}
+                  </legend>
+                  <label className="block">
+                    <span className={labelCls}>Title</span>
+                    <input
+                      value={editing[section.titleField]}
+                      onChange={(e) => setEditing({ ...editing, [section.titleField]: e.target.value })}
+                      className={`${inputCls} px-4 py-3 text-[20px] font-extrabold tracking-[-0.01em]`}
+                      placeholder={section.titlePlaceholder}
+                    />
+                  </label>
+                  <div className="mt-5">
+                    <span className={labelCls}>Content</span>
+                    <MarkdownEditor
+                      value={editing[section.contentField]}
+                      onChange={(next) => setEditing({ ...editing, [section.contentField]: next })}
+                      lang={section.editorLang}
+                      rows={18}
+                      placeholder={section.editorPlaceholder}
+                    />
+                  </div>
+                </fieldset>
+              );
+            })}
+          </div>
 
-        <SlugPicker
-          title="Tags"
-          items={tagsRegistry}
-          selected={editing.tags}
-          onToggle={(slug) => toggleSlug("tags", slug)}
-          go={go}
-          manageTab="tags"
-          manageLabel="Manage tags"
-          emptyText="No tags loaded. Add some in the Tags tab, then come back."
-          noteText="Tap to add or remove. Tags live in the database (Tags tab), separate from categories."
-        />
+          {/* Publishing sidebar: sticky, holds everything that is not prose. */}
+          <aside className="space-y-5 lg:sticky lg:top-6">
+            <div className={cardCls}>
+              <h3 className="text-[15px] font-extrabold text-[#111]">Publish</h3>
+              <button type="submit" disabled={busy} className={`${btnDark} mt-4 w-full justify-center`}>
+                <Check size={15} aria-hidden /> {busy ? "Saving..." : editing.id ? "Save post" : "Create post"}
+              </button>
+              <button type="button" className={`${btnGhost} mt-2.5 w-full justify-center`} onClick={closeForm}>
+                Cancel
+              </button>
+              {error && (
+                <p className="mt-3 text-[13.5px] font-semibold text-[#B3261E]" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="mt-5 space-y-4 border-t border-dashed border-[#E2DDCE] pt-5">
+                <label className="block">
+                  <span className={labelCls}>Status</span>
+                  <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })} className={inputCls}>
+                    <option value="draft">Draft</option>
+                    <option value="published">Published</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelCls}>Published at</span>
+                  <input type="datetime-local" value={editing.published_at} onChange={(e) => setEditing({ ...editing, published_at: e.target.value })} className={inputCls} />
+                </label>
+                <label className="block">
+                  <span className={labelCls}>Slug</span>
+                  <input value={editing.slug} onChange={(e) => setEditing({ ...editing, slug: e.target.value })} className={`${inputCls} font-mono`} placeholder="auto from title" />
+                  <span className="mt-1.5 block font-mono text-[11.5px] text-[#7A7D6F]">/article/{editing.slug || "..."}</span>
+                </label>
+              </div>
+            </div>
 
-        {langSections.map((section) => {
-          const isMySection = section.key === "my";
-          const previewing = previewSection === section.key;
-          return (
-            <fieldset key={section.key} className="mt-7 rounded-[18px] border border-[#E2DDCE] p-5" lang={isMySection ? "my" : undefined}>
-              <legend className="rounded-full px-3.5 py-1.5 text-[12.5px] font-extrabold uppercase tracking-wide text-[#111]" style={{ backgroundColor: section.bg }}>
-                {section.heading}
-              </legend>
-              <label className="block">
-                <span className={labelCls}>Title</span>
-                <input
-                  value={editing[section.titleField]}
-                  onChange={(e) => setEditing({ ...editing, [section.titleField]: e.target.value })}
-                  className={inputCls}
-                />
+            <div className={cardCls}>
+              <h3 className="text-[15px] font-extrabold text-[#111]">Summaries</h3>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-[#7A7D6F]">
+                Short teasers shown on post cards and in search results.
+              </p>
+              <label className="mt-4 block">
+                <span className={labelCls}>Summary (English)</span>
+                <textarea value={editing.summary} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} rows={3} className={inputCls} />
               </label>
               <label className="mt-4 block">
-                <span className={labelCls}>Summary</span>
-                <textarea
-                  value={editing[section.summaryField]}
-                  onChange={(e) => setEditing({ ...editing, [section.summaryField]: e.target.value })}
-                  rows={2}
-                  className={inputCls}
-                />
+                <span className={labelCls}>Summary (Burmese)</span>
+                <textarea value={editing.summary_my} onChange={(e) => setEditing({ ...editing, summary_my: e.target.value })} rows={3} className={inputCls} lang="my" />
               </label>
-              <div className="mt-4">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className={labelCls}>Content (markdown)</span>
-                  <button
-                    type="button"
-                    className={btnGhost}
-                    onClick={() => setPreviewSection(previewing ? null : section.key)}
-                  >
-                    {previewing ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
-                    {previewing ? "Back to editor" : "Preview"}
-                  </button>
-                </div>
-                {previewing ? (
-                  <div
-                    className="prose-blog min-h-[220px] rounded-[12px] border border-[#E2DDCE] bg-white px-4 py-3"
-                    dangerouslySetInnerHTML={{ __html: renderPreview(editing[section.contentField]) }}
-                  />
-                ) : (
-                  <textarea
-                    value={editing[section.contentField]}
-                    onChange={(e) => setEditing({ ...editing, [section.contentField]: e.target.value })}
-                    rows={12}
-                    className={`${inputCls} font-mono text-[13.5px] leading-relaxed`}
-                  />
-                )}
-              </div>
-            </fieldset>
-          );
-        })}
+            </div>
 
-        {error && (
-          <p className="mt-4 text-[13.5px] font-semibold text-[#B3261E]" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="mt-6 flex flex-wrap gap-3">
-          <button type="submit" disabled={busy} className={btnDark}>
-            <Check size={15} aria-hidden /> {busy ? "Saving..." : "Save post"}
-          </button>
-          <button type="button" className={btnGhost} onClick={() => setEditing(null)}>
-            Cancel
-          </button>
+            <div className={cardCls}>
+              <h3 className="text-[15px] font-extrabold text-[#111]">Categories &amp; tags</h3>
+              <SlugPicker
+                title="Categories"
+                items={categories}
+                selected={editing.categories}
+                onToggle={(slug) => toggleSlug("categories", slug)}
+                go={go}
+                manageTab="categories"
+                manageLabel="Manage categories"
+                emptyText="No categories loaded. Add some in the Categories tab, then come back."
+                noteText="Tap to add or remove. Categories live in the database (Categories tab), not in the post."
+              />
+              <SlugPicker
+                title="Tags"
+                items={tagsRegistry}
+                selected={editing.tags}
+                onToggle={(slug) => toggleSlug("tags", slug)}
+                go={go}
+                manageTab="tags"
+                manageLabel="Manage tags"
+                emptyText="No tags loaded. Add some in the Tags tab, then come back."
+                noteText="Tap to add or remove. Tags live in the database (Tags tab), separate from categories."
+              />
+            </div>
+          </aside>
         </div>
       </form>
     );
@@ -620,7 +655,7 @@ function PostsManager({ supabase, go }) {
         <p className="text-[14px] font-semibold text-[#55584E]">
           {loading ? "Loading..." : `${posts.length} ${posts.length === 1 ? "post" : "posts"}`}
         </p>
-        <button type="button" className={btnDark} onClick={() => { setError(""); setEditing({ ...EMPTY_POST }); }}>
+        <button type="button" className={btnDark} onClick={() => openForm({ ...EMPTY_POST, categories: [], tags: [] })}>
           <Plus size={15} aria-hidden /> New post
         </button>
       </div>
