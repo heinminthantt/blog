@@ -1,4 +1,4 @@
-import { getAllPosts, stripMarkdown } from "@/lib/posts";
+import { getAllPosts, defaultVersion, stripMarkdown } from "@/lib/posts";
 
 export const revalidate = 60;
 
@@ -17,15 +17,16 @@ export async function GET() {
   const posts = await getAllPosts();
   const items = posts
     .map((post) => {
+      const version = defaultVersion(post);
       const url = `${BASE}/article/${post.slug}`;
       const pubDate = post.date ? new Date(`${post.date}T00:00:00Z`).toUTCString() : new Date().toUTCString();
       const categories = (post.tags || []).map((tag) => `      <category>${escapeXml(tag)}</category>`).join("\n");
       return `    <item>
-      <title>${escapeXml(post.title)}</title>
+      <title>${escapeXml(version.title)}</title>
       <link>${url}</link>
       <guid isPermaLink="true">${url}</guid>
       <pubDate>${pubDate}</pubDate>
-      <description>${escapeXml(stripMarkdown(post.excerpt))}</description>
+      <description>${escapeXml(stripMarkdown(version.excerpt))}</description>
 ${categories}
     </item>`;
     })

@@ -2,6 +2,7 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import DockNav from "@/components/DockNav";
 import Footer from "@/components/Footer";
+import { LangProvider } from "@/components/LangContext";
 import "./globals.css";
 
 export const metadata = {
@@ -40,9 +41,11 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} antialiased`}>
       <body className="graph-paper flex min-h-screen flex-col bg-bg text-text">
-        <div className="relative z-[1] flex-1">{children}</div>
-        <Footer />
-        <DockNav />
+        <LangProvider>
+          <div className="relative z-[1] flex-1">{children}</div>
+          <Footer />
+          <DockNav />
+        </LangProvider>
       </body>
     </html>
   );

@@ -3,38 +3,44 @@
 // Data layer for the blog. Pages and components only ever talk to the
 // functions in this file, never to a database or the filesystem directly.
 //
-// Phase 2: the primary source is Supabase (published posts only). If the
-// Supabase request fails, is unconfigured, or returns no posts, every
-// function falls back to the markdown files in content/, so the site can
-// never render empty (this also covers the free plan pausing). Returned
-// post objects keep the design-phase shape, plus two additions: `id`
-// (the Supabase uuid, or null for markdown posts) and `viewCount`.
+// Content model (bilingual, single post): ONE post holds both language
+// versions. English lives in title/summary/content, Burmese in
+// title_my/summary_my/content_my. A version counts as available when
+// its content is non-empty; a post may have only one language.
+//
+// Returned post shape:
+//   {
+//     id,            // Supabase uuid, or null for markdown posts
+//     slug, date, tags, viewCount,
+//     hasEn, hasMy, defaultLang,   // defaultLang: 'en' if available, else 'my'
+//     versions: {
+//       en: { title, summary, excerpt, readingTime, content?, headings? } | null,
+//       my: { ... } | null,
+//     },
+//   }
+// Listings (getAllPosts) omit `content` and `headings`; getPostBySlug
+// includes them.
+//
+// Primary source is Supabase (published posts only). If the Supabase
+// request fails, is unconfigured, or returns no posts, every function
+// falls back to the markdown files in content/, so the site can never
+// render empty (this also covers the free plan pausing, and the window
+// between this code shipping and the bilingual migration being run).
+//
+// Markdown convention: one file per post. Frontmatter carries title /
+// summary (English) and title_my / summary_my. The body is the English
+// text; everything after a line containing only <!-- my --> is the
+// Burmese body. HTML comments are stripped before rendering.
 
 import fs from "fs";
 import path from "path";
 import matter from "gray-matter";
 import { getSupabase } from "./supabase";
+import { stripMarkdown, slugifyHeading } from "./text";
+
+export { stripMarkdown, slugifyHeading };
 
 const postsDirectory = path.join(process.cwd(), "content");
-
-/** Remove markdown syntax characters so excerpts render as plain text. */
-export function stripMarkdown(text = "") {
-  return String(text)
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // images -> alt text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // links -> link text
-    .replace(/[*_~`#]+/g, "") // emphasis, code ticks, heading marks
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Turn a heading into a stable anchor id (keeps Burmese letters). */
-export function slugifyHeading(text = "") {
-  return stripMarkdown(text)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
-    .trim()
-    .replace(/\s+/g, "-");
-}
 
 /** Extract h2/h3 headings (outside code fences) for the table of contents. */
 export function extractHeadings(markdown = "") {
@@ -73,6 +79,34 @@ function normalizeDate(value) {
 
 const byNewest = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 
+/** Build one language version, or null when its content is empty. */
+function makeVersion({ title, summary, content }, lang) {
+  const body = String(content || "").replace(/<!--[\s\S]*?-->/g, "").trim();
+  if (!body) return null;
+  return {
+    title: title || "",
+    summary: summary || "",
+    excerpt: stripMarkdown(summary || ""),
+    readingTime: estimateReadingTime(body, lang),
+    content: body,
+  };
+}
+
+function assemblePost({ id, slug, date, tags, viewCount, en, my }) {
+  const versions = { en, my };
+  return {
+    id: id ?? null,
+    slug,
+    date,
+    tags: Array.isArray(tags) ? tags : [],
+    viewCount: viewCount ?? 0,
+    hasEn: Boolean(en),
+    hasMy: Boolean(my),
+    defaultLang: en ? "en" : "my",
+    versions,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Markdown source (fallback)
 // ---------------------------------------------------------------------------
@@ -81,21 +115,18 @@ function readPostFile(fileName) {
   const slug = fileName.replace(/\.md$/, "");
   const fileContents = fs.readFileSync(path.join(postsDirectory, fileName), "utf8");
   const { data, content } = matter(fileContents);
-  const lang = data.lang === "my" ? "my" : "en";
-  return {
+  const parts = content.split(/^\s*<!--\s*my\s*-->\s*$/m);
+  const enBody = parts[0] || "";
+  const myBody = parts.length > 1 ? parts.slice(1).join("\n") : "";
+  return assemblePost({
     id: null,
     slug,
-    title: data.title || slug,
     date: normalizeDate(data.date),
-    summary: data.summary || "",
-    excerpt: stripMarkdown(data.summary || ""),
-    tags: Array.isArray(data.tags) ? data.tags : [],
-    lang,
-    translation: data.translation ? String(data.translation).replace(/\.md$/, "") : null,
-    readingTime: estimateReadingTime(content, lang),
+    tags: data.tags,
     viewCount: 0,
-    content,
-  };
+    en: makeVersion({ title: data.title || slug, summary: data.summary || "", content: enBody }, "en"),
+    my: makeVersion({ title: data.title_my || "", summary: data.summary_my || "", content: myBody }, "my"),
+  });
 }
 
 function listPostFiles() {
@@ -104,7 +135,10 @@ function listPostFiles() {
 }
 
 function getMarkdownPosts() {
-  return listPostFiles().map(readPostFile).sort(byNewest);
+  return listPostFiles()
+    .map(readPostFile)
+    .filter((p) => p.hasEn || p.hasMy)
+    .sort(byNewest);
 }
 
 // ---------------------------------------------------------------------------
@@ -112,22 +146,15 @@ function getMarkdownPosts() {
 // ---------------------------------------------------------------------------
 
 function mapRow(row) {
-  const lang = row.lang === "my" ? "my" : "en";
-  const content = row.content || "";
-  return {
+  return assemblePost({
     id: row.id,
     slug: row.slug,
-    title: row.title || row.slug,
     date: normalizeDate(row.published_at || row.created_at),
-    summary: row.summary || "",
-    excerpt: stripMarkdown(row.summary || ""),
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    lang,
-    translation: row.translation_slug || null,
-    readingTime: estimateReadingTime(content, lang),
+    tags: row.tags,
     viewCount: row.view_count ?? 0,
-    content,
-  };
+    en: makeVersion({ title: row.title || row.slug, summary: row.summary || "", content: row.content || "" }, "en"),
+    my: makeVersion({ title: row.title_my || "", summary: row.summary_my || "", content: row.content_my || "" }, "my"),
+  });
 }
 
 async function getSupabasePosts() {
@@ -136,42 +163,63 @@ async function getSupabasePosts() {
   try {
     const { data, error } = await supabase
       .from("posts")
-      .select("id, slug, lang, translation_slug, title, summary, content, tags, published_at, created_at, view_count")
+      .select("id, slug, title, summary, content, title_my, summary_my, content_my, tags, published_at, created_at, view_count")
       .eq("status", "published")
       .order("published_at", { ascending: false });
     if (error || !data || data.length === 0) return null;
-    return data.map(mapRow).sort(byNewest);
+    const posts = data.map(mapRow).filter((p) => p.hasEn || p.hasMy);
+    return posts.length > 0 ? posts.sort(byNewest) : null;
   } catch {
     return null;
   }
 }
 
-/** Every post (with body), from Supabase when possible, else markdown. */
+/** Every post (with bodies), from Supabase when possible, else markdown. */
 async function fetchAllPosts() {
   const fromSupabase = await getSupabasePosts();
   if (fromSupabase) return fromSupabase;
   return getMarkdownPosts();
 }
 
-// ---------------------------------------------------------------------------
-// Public API (async since Phase 2; shapes unchanged plus id/viewCount)
-// ---------------------------------------------------------------------------
-
-/** All posts (both languages), newest first. Content body is omitted. */
-export async function getAllPosts() {
-  const posts = await fetchAllPosts();
-  return posts.map(({ content, ...meta }) => meta);
+function stripBodies(post) {
+  const versions = {};
+  for (const lang of ["en", "my"]) {
+    const v = post.versions[lang];
+    versions[lang] = v ? { title: v.title, summary: v.summary, excerpt: v.excerpt, readingTime: v.readingTime } : null;
+  }
+  return { ...post, versions };
 }
 
-/** One post including its markdown body and table of contents. */
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/** All posts, newest first. Bodies are omitted (excerpts kept). */
+export async function getAllPosts() {
+  const posts = await fetchAllPosts();
+  return posts.map(stripBodies);
+}
+
+/** One post including both language bodies and their tables of contents. */
 export async function getPostBySlug(slug) {
   const posts = await fetchAllPosts();
   const post = posts.find((p) => p.slug === slug);
   if (!post) return null;
-  return { ...post, headings: extractHeadings(post.content) };
+  const versions = {};
+  for (const lang of ["en", "my"]) {
+    const v = post.versions[lang];
+    versions[lang] = v ? { ...v, headings: extractHeadings(v.content) } : null;
+  }
+  return { ...post, versions };
 }
 
-/** Posts sharing tags with the given post, same language preferred. */
+/** The version a listing should show by default (English, else Burmese). */
+export function defaultVersion(post) {
+  if (!post) return null;
+  return post.versions[post.defaultLang];
+}
+
+/** Posts sharing tags with the given post. */
 export async function getRelatedPosts(post, limit = 3) {
   if (!post) return [];
   const tags = new Set((post.tags || []).map((t) => t.toLowerCase()));
@@ -181,24 +229,22 @@ export async function getRelatedPosts(post, limit = 3) {
     .map((p) => ({
       post: p,
       shared: p.tags.filter((t) => tags.has(t.toLowerCase())).length,
-      sameLang: p.lang === post.lang ? 1 : 0,
     }))
     .filter((entry) => entry.shared > 0)
-    .sort((a, b) => b.sameLang - a.sameLang || b.shared - a.shared || byNewest(a.post, b.post))
+    .sort((a, b) => b.shared - a.shared || byNewest(a.post, b.post))
     .slice(0, limit)
     .map((entry) => entry.post);
 }
 
-/** Previous (older) and next (newer) posts within the same language. */
+/** Previous (older) and next (newer) posts. */
 export async function getAdjacentPosts(post) {
   if (!post) return { prev: null, next: null };
   const all = await getAllPosts();
-  const siblings = all.filter((p) => p.lang === post.lang);
-  const index = siblings.findIndex((p) => p.slug === post.slug);
+  const index = all.findIndex((p) => p.slug === post.slug);
   if (index === -1) return { prev: null, next: null };
   return {
-    next: index > 0 ? siblings[index - 1] : null, // newer
-    prev: index < siblings.length - 1 ? siblings[index + 1] : null, // older
+    next: index > 0 ? all[index - 1] : null, // newer
+    prev: index < all.length - 1 ? all[index + 1] : null, // older
   };
 }
 

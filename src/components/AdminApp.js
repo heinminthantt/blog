@@ -88,10 +88,11 @@ const EMPTY_POST = {
   id: null,
   slug: "",
   title: "",
-  lang: "en",
-  translation_slug: "",
   summary: "",
   content: "",
+  title_my: "",
+  summary_my: "",
+  content_my: "",
   tags: "",
   status: "draft",
   published_at: "",
@@ -309,7 +310,7 @@ function PostsManager({ supabase }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // null = list, object = form
-  const [showPreview, setShowPreview] = useState(false);
+  const [previewSection, setPreviewSection] = useState(null); // null | 'en' | 'my'
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -317,7 +318,7 @@ function PostsManager({ supabase }) {
     setLoading(true);
     const { data } = await supabase
       .from("posts")
-      .select("id, slug, lang, translation_slug, title, summary, content, tags, status, published_at, view_count, created_at")
+      .select("id, slug, title, summary, content, title_my, summary_my, content_my, tags, status, published_at, view_count, created_at")
       .order("created_at", { ascending: false });
     setPosts(data || []);
     setLoading(false);
@@ -329,15 +330,16 @@ function PostsManager({ supabase }) {
 
   function startEdit(post) {
     setError("");
-    setShowPreview(false);
+    setPreviewSection(null);
     setEditing({
       id: post.id,
       slug: post.slug,
-      title: post.title,
-      lang: post.lang,
-      translation_slug: post.translation_slug || "",
+      title: post.title || "",
       summary: post.summary || "",
       content: post.content || "",
+      title_my: post.title_my || "",
+      summary_my: post.summary_my || "",
+      content_my: post.content_my || "",
       tags: (post.tags || []).join(", "),
       status: post.status,
       published_at: post.published_at ? String(post.published_at).slice(0, 16) : "",
@@ -348,14 +350,15 @@ function PostsManager({ supabase }) {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const slug = editing.slug.trim() || slugify(editing.title);
+    const slug = editing.slug.trim() || slugify(editing.title || editing.title_my);
     const payload = {
       slug,
       title: editing.title.trim(),
-      lang: editing.lang,
-      translation_slug: editing.translation_slug.trim() || null,
       summary: editing.summary,
       content: editing.content,
+      title_my: editing.title_my.trim() || null,
+      summary_my: editing.summary_my,
+      content_my: editing.content_my,
       tags: editing.tags.split(",").map((t) => t.trim()).filter(Boolean),
       status: editing.status,
       published_at: editing.published_at ? new Date(editing.published_at).toISOString() : null,
@@ -373,34 +376,29 @@ function PostsManager({ supabase }) {
   }
 
   async function handleDelete(post) {
-    if (!window.confirm(`Delete "${post.title}" permanently?`)) return;
+    if (!window.confirm(`Delete "${post.title || post.title_my || post.slug}" permanently?`)) return;
     await supabase.from("posts").delete().eq("id", post.id);
     load();
   }
+
+  const langSections = [
+    { key: "en", heading: "English", titleField: "title", summaryField: "summary", contentField: "content", bg: "#BFE3F5" },
+    { key: "my", heading: "မြန်မာ · Burmese", titleField: "title_my", summaryField: "summary_my", contentField: "content_my", bg: "#F5B8D0" },
+  ];
 
   if (editing) {
     return (
       <form onSubmit={handleSave} className={cardCls}>
         <h2 className="text-[19px] font-extrabold text-[#111]">{editing.id ? "Edit post" : "New post"}</h2>
+        <p className="mt-1 text-[13.5px] leading-relaxed text-[#55584E]">
+          One post, two language versions. Fill either section, or both; a version only appears on the site when
+          its content is non-empty.
+        </p>
+
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <label className="block sm:col-span-2">
-            <span className={labelCls}>Title</span>
-            <input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} required className={inputCls} />
-          </label>
           <label className="block">
             <span className={labelCls}>Slug</span>
             <input value={editing.slug} onChange={(e) => setEditing({ ...editing, slug: e.target.value })} className={inputCls} placeholder="auto from title" />
-          </label>
-          <label className="block">
-            <span className={labelCls}>Language</span>
-            <select value={editing.lang} onChange={(e) => setEditing({ ...editing, lang: e.target.value })} className={inputCls}>
-              <option value="en">English</option>
-              <option value="my">မြန်မာ (my)</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className={labelCls}>Translation slug</span>
-            <input value={editing.translation_slug} onChange={(e) => setEditing({ ...editing, translation_slug: e.target.value })} className={inputCls} placeholder="slug of the other-language version" />
           </label>
           <label className="block">
             <span className={labelCls}>Status</span>
@@ -409,44 +407,70 @@ function PostsManager({ supabase }) {
               <option value="published">Published</option>
             </select>
           </label>
-          <label className="block sm:col-span-2">
+          <label className="block">
             <span className={labelCls}>Published at</span>
             <input type="datetime-local" value={editing.published_at} onChange={(e) => setEditing({ ...editing, published_at: e.target.value })} className={inputCls} />
           </label>
-          <label className="block sm:col-span-2">
-            <span className={labelCls}>Summary</span>
-            <textarea value={editing.summary} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} rows={2} className={inputCls} />
-          </label>
-          <label className="block sm:col-span-2">
+          <label className="block">
             <span className={labelCls}>Tags (comma separated)</span>
             <input value={editing.tags} onChange={(e) => setEditing({ ...editing, tags: e.target.value })} className={inputCls} placeholder="blog, meta" />
           </label>
         </div>
 
-        <div className="mt-5">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className={labelCls}>Content (markdown)</span>
-            <button type="button" className={btnGhost} onClick={() => setShowPreview((v) => !v)}>
-              {showPreview ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
-              {showPreview ? "Back to editor" : "Preview"}
-            </button>
-          </div>
-          {showPreview ? (
-            <div
-              className="prose-blog min-h-[280px] rounded-[12px] border border-[#E2DDCE] bg-white px-4 py-3"
-              lang={editing.lang === "my" ? "my" : undefined}
-              dangerouslySetInnerHTML={{ __html: renderPreview(editing.content) }}
-            />
-          ) : (
-            <textarea
-              value={editing.content}
-              onChange={(e) => setEditing({ ...editing, content: e.target.value })}
-              rows={16}
-              className={`${inputCls} font-mono text-[13.5px] leading-relaxed`}
-              lang={editing.lang === "my" ? "my" : undefined}
-            />
-          )}
-        </div>
+        {langSections.map((section) => {
+          const isMySection = section.key === "my";
+          const previewing = previewSection === section.key;
+          return (
+            <fieldset key={section.key} className="mt-7 rounded-[18px] border border-[#E2DDCE] p-5" lang={isMySection ? "my" : undefined}>
+              <legend className="rounded-full px-3.5 py-1.5 text-[12.5px] font-extrabold uppercase tracking-wide text-[#111]" style={{ backgroundColor: section.bg }}>
+                {section.heading}
+              </legend>
+              <label className="block">
+                <span className={labelCls}>Title</span>
+                <input
+                  value={editing[section.titleField]}
+                  onChange={(e) => setEditing({ ...editing, [section.titleField]: e.target.value })}
+                  className={inputCls}
+                />
+              </label>
+              <label className="mt-4 block">
+                <span className={labelCls}>Summary</span>
+                <textarea
+                  value={editing[section.summaryField]}
+                  onChange={(e) => setEditing({ ...editing, [section.summaryField]: e.target.value })}
+                  rows={2}
+                  className={inputCls}
+                />
+              </label>
+              <div className="mt-4">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className={labelCls}>Content (markdown)</span>
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => setPreviewSection(previewing ? null : section.key)}
+                  >
+                    {previewing ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+                    {previewing ? "Back to editor" : "Preview"}
+                  </button>
+                </div>
+                {previewing ? (
+                  <div
+                    className="prose-blog min-h-[220px] rounded-[12px] border border-[#E2DDCE] bg-white px-4 py-3"
+                    dangerouslySetInnerHTML={{ __html: renderPreview(editing[section.contentField]) }}
+                  />
+                ) : (
+                  <textarea
+                    value={editing[section.contentField]}
+                    onChange={(e) => setEditing({ ...editing, [section.contentField]: e.target.value })}
+                    rows={12}
+                    className={`${inputCls} font-mono text-[13.5px] leading-relaxed`}
+                  />
+                )}
+              </div>
+            </fieldset>
+          );
+        })}
 
         {error && (
           <p className="mt-4 text-[13.5px] font-semibold text-[#B3261E]" role="alert">
@@ -479,8 +503,8 @@ function PostsManager({ supabase }) {
         {posts.map((post) => (
           <div key={post.id} className="flex flex-wrap items-center gap-3 rounded-[18px] border border-[#E2DDCE] bg-white px-5 py-4 shadow-[0_6px_18px_rgba(20,21,17,0.05)]">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15.5px] font-extrabold text-[#111]" lang={post.lang === "my" ? "my" : undefined}>
-                {post.title}
+              <p className="truncate text-[15.5px] font-extrabold text-[#111]" lang={!post.title && post.title_my ? "my" : undefined}>
+                {post.title || post.title_my || post.slug}
               </p>
               <p className="mt-0.5 font-mono text-[12px] text-[#7A7D6F]">
                 /article/{post.slug} · {post.view_count ?? 0} views
@@ -489,7 +513,12 @@ function PostsManager({ supabase }) {
             <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${post.status === "published" ? "bg-[#C8F0D8] text-[#111]" : "bg-[#FFF3B0] text-[#111]"}`}>
               {post.status}
             </span>
-            <span className="rounded-full bg-[#111] px-2.5 py-1 text-[11px] font-bold text-white">{post.lang === "my" ? "မြန်မာ" : "EN"}</span>
+            {post.content?.trim() && (
+              <span className="rounded-full bg-[#111] px-2.5 py-1 text-[11px] font-bold text-white">EN</span>
+            )}
+            {post.content_my?.trim() && (
+              <span lang="my" className="rounded-full bg-[#111] px-2.5 py-1 text-[11px] font-bold text-white">မြန်မာ</span>
+            )}
             <button type="button" className={btnGhost} onClick={() => startEdit(post)}>
               <Pencil size={13} aria-hidden /> Edit
             </button>

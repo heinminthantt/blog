@@ -2,17 +2,16 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
-import PostCard, { TagChip, LangBadge, formatDate } from "./PostCard";
+import PostCard, { TagChip, VersionBadge, formatDate } from "./PostCard";
 import SpaceScene from "./SpaceScene";
 import Reveal from "./Reveal";
-
-const LANGS = [
-  { value: "all", label: "All" },
-  { value: "en", label: "English" },
-  { value: "my", label: "မြန်မာ", my: true },
-];
+import { useLang, pickVersion } from "./LangContext";
 
 function FeaturedCard({ post }) {
+  const { lang } = useLang();
+  const picked = pickVersion(post, lang);
+  if (!picked) return null;
+  const { version, lang: shownLang } = picked;
   return (
     <Link
       href={`/article/${post.slug}`}
@@ -23,20 +22,20 @@ function FeaturedCard({ post }) {
           <span className="rounded-full bg-[#C6F135] px-3 py-1 text-[11px] font-extrabold uppercase tracking-widest text-[#111]">
             Latest post
           </span>
-          <LangBadge lang={post.lang} />
+          <VersionBadge post={post} />
           <span className="font-mono text-[12px] uppercase tracking-wide text-[#7A7D6F]">{formatDate(post.date)}</span>
         </div>
-        <h3 lang={post.lang === "my" ? "my" : undefined} className="text-[30px] font-extrabold leading-tight tracking-[-0.015em] text-[#111] sm:text-[36px]">
-          {post.title}
+        <h3 lang={shownLang === "my" ? "my" : undefined} className="text-[30px] font-extrabold leading-tight tracking-[-0.015em] text-[#111] sm:text-[36px]">
+          {version.title}
         </h3>
-        <p lang={post.lang === "my" ? "my" : undefined} className="mt-3 line-clamp-3 text-[15.5px] leading-relaxed text-[#55584E]">
-          {post.excerpt}
+        <p lang={shownLang === "my" ? "my" : undefined} className="mt-3 line-clamp-3 text-[15.5px] leading-relaxed text-[#55584E]">
+          {version.excerpt}
         </p>
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-6">
           {post.tags.map((tag) => (
             <TagChip key={tag} tag={tag} />
           ))}
-          <span className="ml-auto font-mono text-[12px] text-[#7A7D6F]">{post.readingTime} min read</span>
+          <span className="ml-auto font-mono text-[12px] text-[#7A7D6F]">{version.readingTime} min read</span>
         </div>
       </div>
       <div className="relative min-h-[190px] overflow-hidden md:min-h-full">
@@ -46,32 +45,31 @@ function FeaturedCard({ post }) {
   );
 }
 
+function matchesQuery(post, q) {
+  if (post.tags.some((t) => t.toLowerCase().includes(q))) return true;
+  return ["en", "my"].some((l) => {
+    const v = post.versions[l];
+    return v && (v.title.toLowerCase().includes(q) || v.excerpt.toLowerCase().includes(q));
+  });
+}
+
 export default function PostFeed({ posts, tags, featuredPost = null }) {
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState(null);
   const [sort, setSort] = useState("newest");
-  const [lang, setLang] = useState("all");
 
-  const isFiltering = query.trim() !== "" || activeTag !== null || lang !== "all" || sort !== "newest";
+  const isFiltering = query.trim() !== "" || activeTag !== null || sort !== "newest";
   const showFeatured = featuredPost && !isFiltering;
 
   const visible = useMemo(() => {
     let result = [...posts];
-    if (lang !== "all") result = result.filter((p) => p.lang === lang);
     if (activeTag) result = result.filter((p) => p.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase()));
     const q = query.trim().toLowerCase();
-    if (q) {
-      result = result.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          p.excerpt.toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    }
+    if (q) result = result.filter((p) => matchesQuery(p, q));
     result.sort((a, b) => (sort === "newest" ? (a.date < b.date ? 1 : -1) : a.date > b.date ? 1 : -1));
     if (showFeatured) result = result.filter((p) => p.slug !== featuredPost.slug);
     return result;
-  }, [posts, query, activeTag, sort, lang, showFeatured, featuredPost]);
+  }, [posts, query, activeTag, sort, showFeatured, featuredPost]);
 
   const chipBase = "rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition";
   const chipOn = "bg-[#111] text-white shadow-[0_6px_16px_rgba(0,0,0,0.25)]";
@@ -99,31 +97,15 @@ export default function PostFeed({ posts, tags, featuredPost = null }) {
               className="w-full rounded-full border border-[#E2DDCE] bg-white py-3 pl-11 pr-4 text-[14.5px] text-[#141511] shadow-[0_2px_8px_rgba(20,21,17,0.05)] outline-none transition placeholder:text-[#7A7D6F] focus:border-[#111]"
             />
           </label>
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-full border border-[#E2DDCE] bg-white p-1" role="group" aria-label="Language filter">
-              {LANGS.map((l) => (
-                <button
-                  key={l.value}
-                  type="button"
-                  onClick={() => setLang(l.value)}
-                  lang={l.my ? "my" : undefined}
-                  aria-pressed={lang === l.value}
-                  className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition ${lang === l.value ? "bg-[#111] text-white" : "text-[#55584E] hover:text-[#111]"}`}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => setSort(sort === "newest" ? "oldest" : "newest")}
-              className="flex items-center gap-2 rounded-full border border-[#E2DDCE] bg-white px-4 py-2.5 text-[12.5px] font-bold text-[#141511] transition hover:border-[#111]"
-              aria-label={`Sort by ${sort === "newest" ? "oldest" : "newest"} first`}
-            >
-              {sort === "newest" ? <ArrowDownWideNarrow size={15} aria-hidden /> : <ArrowUpNarrowWide size={15} aria-hidden />}
-              {sort === "newest" ? "Newest first" : "Oldest first"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSort(sort === "newest" ? "oldest" : "newest")}
+            className="flex items-center gap-2 rounded-full border border-[#E2DDCE] bg-white px-4 py-2.5 text-[12.5px] font-bold text-[#141511] transition hover:border-[#111]"
+            aria-label={`Sort by ${sort === "newest" ? "oldest" : "newest"} first`}
+          >
+            {sort === "newest" ? <ArrowDownWideNarrow size={15} aria-hidden /> : <ArrowUpNarrowWide size={15} aria-hidden />}
+            {sort === "newest" ? "Newest first" : "Oldest first"}
+          </button>
         </div>
 
         {tags.length > 0 && (
@@ -157,7 +139,7 @@ export default function PostFeed({ posts, tags, featuredPost = null }) {
           <p className="mx-auto mt-1.5 max-w-sm text-[14px] text-[#55584E]">Try a different search, or clear the filters to see every article.</p>
           <button
             type="button"
-            onClick={() => { setQuery(""); setActiveTag(null); setLang("all"); }}
+            onClick={() => { setQuery(""); setActiveTag(null); }}
             className="mt-5 rounded-full bg-[#111] px-5 py-2.5 text-[13px] font-bold text-white transition hover:bg-[#2a2a2a]"
           >
             Clear filters

@@ -22,8 +22,8 @@ export default async function ArticlesPage() {
           All articles
         </h1>
         <p className="mt-4 max-w-xl text-[16px] leading-relaxed text-[#55584E]">
-          Everything published here, newest first. Search it, filter by topic, or switch between English and{" "}
-          <span lang="my">မြန်မာ</span> posts.
+          Everything published here, newest first. Search it, filter by topic; most posts read in both English
+          and <span lang="my">မြန်မာ</span>, switchable on the article page.
         </p>
       </Reveal>
       <div className="mt-10">
