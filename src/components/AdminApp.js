@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { LogOut, FileText, MessageCircle, Mail, LayoutDashboard, Plus, Eye, EyeOff, Trash2, Check, Pencil } from "lucide-react";
+import { LogOut, FileText, MessageCircle, Mail, LayoutDashboard, Plus, Eye, EyeOff, Trash2, Check, Pencil, Tag, Hash } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 
 const inputCls =
@@ -93,7 +93,8 @@ const EMPTY_POST = {
   title_my: "",
   summary_my: "",
   content_my: "",
-  tags: "",
+  categories: [],
+  tags: [],
   status: "draft",
   published_at: "",
 };
@@ -189,6 +190,8 @@ export default function AdminApp() {
             {[
               { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
               { id: "posts", label: "Posts", icon: FileText },
+              { id: "categories", label: "Categories", icon: Tag },
+              { id: "tags", label: "Tags", icon: Hash },
               { id: "comments", label: "Comments", icon: MessageCircle },
               { id: "subscribers", label: "Subscribers", icon: Mail },
             ].map(({ id, label, icon: Icon }) => (
@@ -209,7 +212,25 @@ export default function AdminApp() {
 
           <div className="mt-8">
             {tab === "dashboard" && <Dashboard supabase={supabase} go={setTab} />}
-            {tab === "posts" && <PostsManager supabase={supabase} />}
+            {tab === "posts" && <PostsManager supabase={supabase} go={setTab} />}
+            {tab === "categories" && (
+              <RegistryManager
+                supabase={supabase}
+                table="categories"
+                singular="category"
+                plural="categories"
+                intro="Categories live in the database. Posts only store the slug; the names below are what readers see on category chips and filters."
+              />
+            )}
+            {tab === "tags" && (
+              <RegistryManager
+                supabase={supabase}
+                table="tags"
+                singular="tag"
+                plural="tags"
+                intro="Tags live in the database, separate from categories. Posts only store the slug; the names below are what readers see on tag pills."
+              />
+            )}
             {tab === "comments" && <CommentsManager supabase={supabase} />}
             {tab === "subscribers" && <Subscribers supabase={supabase} />}
           </div>
@@ -306,8 +327,69 @@ function Dashboard({ supabase, go }) {
   );
 }
 
-function PostsManager({ supabase }) {
+// Toggle-chip picker for one slug registry (categories or tags) in the
+// post editor. Selected slugs not present in the registry stay visible
+// as "(unregistered)" chips so saving a post never silently drops one.
+function SlugPicker({ title, items, selected, onToggle, go, manageTab, manageLabel, emptyText, noteText }) {
+  return (
+    <div className="mt-5">
+      <div className="mb-1.5 flex items-center justify-between gap-3">
+        <span className={labelCls}>{title}</span>
+        {go && (
+          <button type="button" className={btnGhost} onClick={() => go(manageTab)}>
+            <Plus size={13} aria-hidden /> {manageLabel}
+          </button>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {items.map((item) => {
+          const active = selected.includes(item.slug);
+          return (
+            <button
+              key={item.slug}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onToggle(item.slug)}
+              className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition ${
+                active
+                  ? "bg-[#111] text-white shadow-[0_6px_16px_rgba(0,0,0,0.25)]"
+                  : "border border-[#E2DDCE] bg-white text-[#55584E] hover:border-[#111] hover:text-[#111]"
+              }`}
+            >
+              {item.name_en}
+              {item.name_my ? (
+                <>
+                  {" · "}
+                  <span lang="my">{item.name_my}</span>
+                </>
+              ) : null}
+            </button>
+          );
+        })}
+        {selected
+          .filter((slug) => !items.some((item) => item.slug === slug))
+          .map((slug) => (
+            <button
+              key={slug}
+              type="button"
+              aria-pressed={true}
+              onClick={() => onToggle(slug)}
+              className="rounded-full bg-[#111] px-3.5 py-1.5 text-[12.5px] font-bold text-white shadow-[0_6px_16px_rgba(0,0,0,0.25)] transition"
+              title="This slug is not in the registry; click to remove it from the post"
+            >
+              {slug} (unregistered)
+            </button>
+          ))}
+      </div>
+      <p className="mt-2 text-[12.5px] leading-relaxed text-[#7A7D6F]">{items.length === 0 ? emptyText : noteText}</p>
+    </div>
+  );
+}
+
+function PostsManager({ supabase, go }) {
   const [posts, setPosts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [tagsRegistry, setTagsRegistry] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // null = list, object = form
   const [previewSection, setPreviewSection] = useState(null); // null | 'en' | 'my'
@@ -318,7 +400,7 @@ function PostsManager({ supabase }) {
     setLoading(true);
     const { data } = await supabase
       .from("posts")
-      .select("id, slug, title, summary, content, title_my, summary_my, content_my, tags, status, published_at, view_count, created_at")
+      .select("id, slug, title, summary, content, title_my, summary_my, content_my, categories, tags, status, published_at, view_count, created_at")
       .order("created_at", { ascending: false });
     setPosts(data || []);
     setLoading(false);
@@ -327,6 +409,27 @@ function PostsManager({ supabase }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    (async () => {
+      const [catsRes, tagsRes] = await Promise.all([
+        supabase.from("categories").select("id, slug, name_en, name_my").order("name_en", { ascending: true }),
+        supabase.from("tags").select("id, slug, name_en, name_my").order("name_en", { ascending: true }),
+      ]);
+      setCategories(catsRes.data || []);
+      setTagsRegistry(tagsRes.data || []);
+    })();
+  }, [supabase]);
+
+  function toggleSlug(field, slug) {
+    setEditing((current) => {
+      if (!current) return current;
+      const list = current[field].includes(slug)
+        ? current[field].filter((t) => t !== slug)
+        : [...current[field], slug];
+      return { ...current, [field]: list };
+    });
+  }
 
   function startEdit(post) {
     setError("");
@@ -340,7 +443,8 @@ function PostsManager({ supabase }) {
       title_my: post.title_my || "",
       summary_my: post.summary_my || "",
       content_my: post.content_my || "",
-      tags: (post.tags || []).join(", "),
+      categories: [...(post.categories || [])],
+      tags: [...(post.tags || [])],
       status: post.status,
       published_at: post.published_at ? String(post.published_at).slice(0, 16) : "",
     });
@@ -359,7 +463,8 @@ function PostsManager({ supabase }) {
       title_my: editing.title_my.trim() || null,
       summary_my: editing.summary_my,
       content_my: editing.content_my,
-      tags: editing.tags.split(",").map((t) => t.trim()).filter(Boolean),
+      categories: editing.categories,
+      tags: editing.tags,
       status: editing.status,
       published_at: editing.published_at ? new Date(editing.published_at).toISOString() : null,
     };
@@ -411,11 +516,31 @@ function PostsManager({ supabase }) {
             <span className={labelCls}>Published at</span>
             <input type="datetime-local" value={editing.published_at} onChange={(e) => setEditing({ ...editing, published_at: e.target.value })} className={inputCls} />
           </label>
-          <label className="block">
-            <span className={labelCls}>Tags (comma separated)</span>
-            <input value={editing.tags} onChange={(e) => setEditing({ ...editing, tags: e.target.value })} className={inputCls} placeholder="blog, meta" />
-          </label>
         </div>
+
+        <SlugPicker
+          title="Categories"
+          items={categories}
+          selected={editing.categories}
+          onToggle={(slug) => toggleSlug("categories", slug)}
+          go={go}
+          manageTab="categories"
+          manageLabel="Manage categories"
+          emptyText="No categories loaded. Add some in the Categories tab, then come back."
+          noteText="Tap to add or remove. Categories live in the database (Categories tab), not in the post."
+        />
+
+        <SlugPicker
+          title="Tags"
+          items={tagsRegistry}
+          selected={editing.tags}
+          onToggle={(slug) => toggleSlug("tags", slug)}
+          go={go}
+          manageTab="tags"
+          manageLabel="Manage tags"
+          emptyText="No tags loaded. Add some in the Tags tab, then come back."
+          noteText="Tap to add or remove. Tags live in the database (Tags tab), separate from categories."
+        />
 
         {langSections.map((section) => {
           const isMySection = section.key === "my";
@@ -528,6 +653,218 @@ function PostsManager({ supabase }) {
           </div>
         ))}
         {!loading && posts.length === 0 && <p className="text-[14px] text-[#7A7D6F]">No posts in the database yet.</p>}
+      </div>
+    </div>
+  );
+}
+
+// One slug registry manager, used for both public.categories and
+// public.tags: list, create (slug auto-derived from the English name
+// unless typed), edit names, delete. Deleting an entry never touches
+// posts; a post that references the slug just shows the slug as-is.
+function RegistryManager({ supabase, table, singular, plural, intro }) {
+  const [entries, setEntries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState({ slug: "", name_en: "", name_my: "" });
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [editId, setEditId] = useState(null);
+  const [editNames, setEditNames] = useState({ name_en: "", name_my: "" });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data, error: loadError } = await supabase
+      .from(table)
+      .select("id, slug, name_en, name_my, created_at")
+      .order("name_en", { ascending: true });
+    if (loadError) setError(loadError.message);
+    setEntries(data || []);
+    setLoading(false);
+  }, [supabase, table]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function handleCreate(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const slug = (draft.slug.trim() || slugify(draft.name_en)).toLowerCase();
+    if (!slug || !draft.name_en.trim()) {
+      setBusy(false);
+      setError(`A ${singular} needs at least an English name (the slug is derived from it).`);
+      return;
+    }
+    const { error: insertError } = await supabase
+      .from(table)
+      .insert({ slug, name_en: draft.name_en.trim(), name_my: draft.name_my.trim() });
+    setBusy(false);
+    if (insertError) {
+      setError(insertError.message);
+      return;
+    }
+    setDraft({ slug: "", name_en: "", name_my: "" });
+    setSlugTouched(false);
+    load();
+  }
+
+  function startEditNames(entry) {
+    setError("");
+    setEditId(entry.id);
+    setEditNames({ name_en: entry.name_en || "", name_my: entry.name_my || "" });
+  }
+
+  async function handleSaveNames(entry) {
+    if (!editNames.name_en.trim()) {
+      setError("The English name cannot be empty.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const { error: updateError } = await supabase
+      .from(table)
+      .update({ name_en: editNames.name_en.trim(), name_my: editNames.name_my.trim() })
+      .eq("id", entry.id);
+    setBusy(false);
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setEditId(null);
+    load();
+  }
+
+  async function handleDelete(entry) {
+    if (
+      !window.confirm(
+        `Delete the ${singular} "${entry.name_en}" (${entry.slug})?\n\nPosts that use this slug keep it as plain text and stay published; only the registered name goes away.`
+      )
+    )
+      return;
+    setError("");
+    const { error: deleteError } = await supabase.from(table).delete().eq("id", entry.id);
+    if (deleteError) {
+      setError(deleteError.message);
+      return;
+    }
+    load();
+  }
+
+  return (
+    <div>
+      <form onSubmit={handleCreate} className={cardCls}>
+        <h2 className="text-[17px] font-extrabold capitalize text-[#111]">New {singular}</h2>
+        <p className="mt-1 text-[13.5px] leading-relaxed text-[#55584E]">{intro}</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <label className="block">
+            <span className={labelCls}>Name (English)</span>
+            <input
+              value={draft.name_en}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  name_en: e.target.value,
+                  slug: slugTouched ? draft.slug : slugify(e.target.value),
+                })
+              }
+              className={inputCls}
+              placeholder="Web Development"
+            />
+          </label>
+          <label className="block">
+            <span className={labelCls}>Name (Burmese, optional)</span>
+            <input
+              value={draft.name_my}
+              onChange={(e) => setDraft({ ...draft, name_my: e.target.value })}
+              className={inputCls}
+              lang="my"
+            />
+          </label>
+          <label className="block">
+            <span className={labelCls}>Slug</span>
+            <input
+              value={draft.slug}
+              onChange={(e) => {
+                setSlugTouched(true);
+                setDraft({ ...draft, slug: e.target.value });
+              }}
+              className={`${inputCls} font-mono`}
+              placeholder="auto from name"
+            />
+          </label>
+        </div>
+        {error && (
+          <p className="mt-3 text-[13.5px] font-semibold text-[#B3261E]" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={busy} className={`${btnDark} mt-5`}>
+          <Plus size={15} aria-hidden /> {busy ? "Adding..." : `Add ${singular}`}
+        </button>
+      </form>
+
+      <p className="mb-3 mt-8 text-[14px] font-semibold text-[#55584E]">
+        {loading ? "Loading..." : `${entries.length} ${entries.length === 1 ? singular : plural}`}
+      </p>
+      <div className="space-y-3">
+        {entries.map((entry) => (
+          <div key={entry.id} className="rounded-[18px] border border-[#E2DDCE] bg-white px-5 py-4 shadow-[0_6px_18px_rgba(20,21,17,0.05)]">
+            {editId === entry.id ? (
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="block min-w-[180px] flex-1">
+                  <span className={labelCls}>Name (English)</span>
+                  <input
+                    value={editNames.name_en}
+                    onChange={(e) => setEditNames({ ...editNames, name_en: e.target.value })}
+                    className={inputCls}
+                  />
+                </label>
+                <label className="block min-w-[180px] flex-1">
+                  <span className={labelCls}>Name (Burmese)</span>
+                  <input
+                    value={editNames.name_my}
+                    onChange={(e) => setEditNames({ ...editNames, name_my: e.target.value })}
+                    className={inputCls}
+                    lang="my"
+                  />
+                </label>
+                <span className="pb-2.5 font-mono text-[12px] text-[#7A7D6F]">/{entry.slug}</span>
+                <button type="button" disabled={busy} className={btnGhost} onClick={() => handleSaveNames(entry)}>
+                  <Check size={13} aria-hidden /> Save
+                </button>
+                <button type="button" className={btnGhost} onClick={() => setEditId(null)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15.5px] font-extrabold text-[#111]">
+                    {entry.name_en}
+                    {entry.name_my ? (
+                      <>
+                        {" · "}
+                        <span lang="my" className="font-bold text-[#55584E]">{entry.name_my}</span>
+                      </>
+                    ) : null}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[12px] text-[#7A7D6F]">slug: {entry.slug}</p>
+                </div>
+                <button type="button" className={btnGhost} onClick={() => startEditNames(entry)}>
+                  <Pencil size={13} aria-hidden /> Edit names
+                </button>
+                <button type="button" className={btnGhost} onClick={() => handleDelete(entry)}>
+                  <Trash2 size={13} aria-hidden /> Delete
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+        {!loading && entries.length === 0 && (
+          <p className="text-[14px] text-[#7A7D6F]">No {plural} in the database yet. Add the first one above.</p>
+        )}
       </div>
     </div>
   );
